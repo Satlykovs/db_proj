@@ -42,3 +42,95 @@ SELECT
 FROM staff_efficiency
 WHERE rank_in_service = 1
 ORDER BY service_name, efficiency_ratio DESC;
+
+
+
+DROP VIEW IF EXISTS v_optimal_appointment_time;
+CREATE VIEW v_optimal_appointment_time AS
+WITH category_info AS (
+    SELECT
+        sc.id AS category_id,
+        sc.name AS category_name,
+        sc.required_specialization,
+        ROUND(AVG(srv.standard_hours), 2) AS avg_duration
+    FROM service_categories sc
+    JOIN services srv ON srv.category_id = sc.id
+    GROUP BY sc.id, sc.name, sc.required_specialization
+),
+all_possible_slots AS (
+    SELECT
+        a_s.id AS auto_service_id,
+        a_s.name AS service_name,
+        ci.category_id,
+        ci.category_name,
+        ci.required_specialization,
+        ci.avg_duration,
+        days.d AS day_num,
+        hours.h AS hour_num
+    FROM auto_services a_s
+    CROSS JOIN category_info ci
+    CROSS JOIN generate_series(1, 7) AS days(d)
+    CROSS JOIN generate_series(0, 23) AS hours(h)
+    WHERE
+        (a_s.is_24_hours OR (hours.h >= EXTRACT(HOUR FROM a_s.open_time)
+                         AND hours.h + ci.avg_duration <= EXTRACT(HOUR FROM a_s.close_time)))
+        AND EXISTS (
+            SELECT 1 FROM staff st
+            WHERE st.auto_service_id = a_s.id
+              AND st.specialization = ci.required_specialization
+        )
+),
+slot_loads AS (
+    SELECT
+        sl.auto_service_id,
+        sl.service_name,
+        sl.category_id,
+        sl.category_name,
+        sl.required_specialization,
+        sl.avg_duration,
+        sl.day_num,
+        sl.hour_num,
+        COUNT(r.id) AS current_load
+    FROM all_possible_slots sl
+    LEFT JOIN records r ON r.auto_service_id = sl.auto_service_id
+                       AND EXTRACT(ISODOW FROM r.scheduled_at) = sl.day_num
+                       AND EXTRACT(HOUR FROM r.scheduled_at) = sl.hour_num
+                       AND r.scheduled_at >= NOW() - INTERVAL '1 month'
+                       AND r.status IN ('confirmed', 'done')
+    GROUP BY sl.auto_service_id, sl.service_name, sl.category_id, sl.category_name,
+             sl.required_specialization, sl.avg_duration, sl.day_num, sl.hour_num
+),
+ranked_slots AS (
+    SELECT
+        service_name,
+        category_name,
+        required_specialization,
+        avg_duration,
+        CASE day_num
+            WHEN 1 THEN 'Понедельник'
+            WHEN 2 THEN 'Вторник'
+            WHEN 3 THEN 'Среда'
+            WHEN 4 THEN 'Четверг'
+            WHEN 5 THEN 'Пятница'
+            WHEN 6 THEN 'Суббота'
+            WHEN 7 THEN 'Воскресенье'
+        END AS optimal_day,
+        FORMAT('%s:00', LPAD(hour_num::TEXT, 2, '0')) AS optimal_time,
+        current_load,
+        DENSE_RANK() OVER (
+            PARTITION BY auto_service_id, category_id
+            ORDER BY current_load ASC, day_num ASC, hour_num ASC
+        ) AS rank_pos
+    FROM slot_loads
+)
+SELECT
+    service_name,
+    category_name,
+    required_specialization,
+    avg_duration,
+    optimal_day,
+    optimal_time,
+    current_load
+FROM ranked_slots
+WHERE rank_pos = 1
+ORDER BY service_name, category_name;
