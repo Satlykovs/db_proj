@@ -35,6 +35,21 @@ INSERT INTO records (id, auto_service_id, car_id, category_id, scheduled_at, sta
     (900022, 900001, 900001, 900001, '2030-01-21 10:00+00', 'cancelled'),
     (900023, 900001, 900001, 900001, '2030-01-22 10:00+00', 'planned');
 
+INSERT INTO auto_services (
+    id, name, address, city, lifts_count, specialization,
+    open_time, close_time, is_24_hours
+)
+VALUES (
+    900004,
+    'TEST Сервис 4: ночной график',
+    'addr',
+    'city',
+    2,
+    'universal',
+    '22:00',
+    '06:00',
+    FALSE
+);
 
 -- ===== Тесты процедуры =====
 
@@ -65,47 +80,61 @@ CALL p_check_possibility_record(900002, 900001, '2030-01-10 10:30+00', NULL, NUL
 -- 9. Ожидаем: исчерпан суточный лимит (максимум 8 заказов на 1 мастера)
 CALL p_check_possibility_record(900002, 900001, '2030-01-11 20:00+00', NULL, NULL);
 
+-- 10. Ночной график 22:00-06:00.
+-- Ожидаем: отказ, поскольку 12:00 не входит в рабочее время.
+CALL p_check_possibility_record(
+    900004,
+    900001,
+    '2030-01-10 12:00+00',
+    NULL,
+    NULL
+);
+
 
 -- ===== Тесты триггера =====
 
--- 10. Ожидаем: заблокировано, запись не найдена
+-- Ожидаем: заблокировано, запись не найдена
 DO $$
 BEGIN
     INSERT INTO work_orders (record_id, started_at, status, mileage_at_service)
     VALUES (9000000000, '2030-01-22 10:00+00', 'accepted', 1000);
     RAISE NOTICE 'ТЕСТ 10: вставлено (ОШИБКА теста)';
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ТЕСТ 10: заблокировано: %', SQLERRM;
+EXCEPTION 
+    WHEN raise_exception THEN
+        RAISE NOTICE 'ТЕСТ 10: заблокировано: %', SQLERRM;
 END $$;
 
--- 11. Ожидаем: заблокировано, запись в статусе "cancelled"
+-- Ожидаем: заблокировано, запись в статусе "cancelled"
 DO $$
 BEGIN
     INSERT INTO work_orders (record_id, started_at, status, mileage_at_service)
     VALUES (900022, '2030-01-21 10:00+00', 'accepted', 1000);
     RAISE NOTICE 'ТЕСТ 11: вставлено (ОШИБКА теста)';
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ТЕСТ 11: заблокировано: %', SQLERRM;
+EXCEPTION 
+    WHEN raise_exception THEN
+        RAISE NOTICE 'ТЕСТ 11: заблокировано: %', SQLERRM;
 END $$;
 
--- 12. Ожидаем: заблокировано, нет свободных подъёмников (запись 900020 уже занимает единственный)
+-- Ожидаем: заблокировано, нет свободных подъёмников (запись 900020 уже занимает единственный)
 DO $$
 BEGIN
     INSERT INTO work_orders (record_id, started_at, status, mileage_at_service)
     VALUES (900021, '2030-01-20 10:00+00', 'accepted', 1000);
     RAISE NOTICE 'ТЕСТ 12: вставлено (ОШИБКА теста)';
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ТЕСТ 12: заблокировано: %', SQLERRM;
+EXCEPTION 
+    WHEN raise_exception THEN
+        RAISE NOTICE 'ТЕСТ 12: заблокировано: %', SQLERRM;
 END $$;
 
--- 13. Ожидаем: вставлено успешно
+-- Ожидаем: вставлено успешно
 DO $$
 BEGIN
     INSERT INTO work_orders (record_id, started_at, status, mileage_at_service)
     VALUES (900023, '2030-01-22 10:00+00', 'accepted', 1000);
     RAISE NOTICE 'ТЕСТ 13: вставлено успешно';
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ТЕСТ 13: заблокировано (ОШИБКА теста): %', SQLERRM;
+EXCEPTION 
+    WHEN raise_exception THEN
+        RAISE NOTICE 'ТЕСТ 13: заблокировано (ОШИБКА теста): %', SQLERRM;
 END $$;
 
 ROLLBACK;

@@ -13,4 +13,3 @@ from auto_services a_s
 left join records r ON a_s.id = r.auto_service_id
 left join work_orders w_o ON r.id = w_o.record_id AND w_o.started_at >= now() - INTERVAL '1 month'
 group by a_s.id;
-select * from v_auto_services_weekly_workload;
